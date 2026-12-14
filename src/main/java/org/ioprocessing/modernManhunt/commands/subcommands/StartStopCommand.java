@@ -146,7 +146,16 @@ public class StartStopCommand {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
-        movePlayersFromWorlds(worlds);
+
+        if (worlds.isEmpty()) return;
+
+        World safeWorld = findSafeWorld(worlds);
+
+        if (coreConfig.getConfig().getManhuntSpawnWorld().isEnabled()) {
+            Bukkit.getServer().setRespawnWorld(safeWorld);
+        }
+
+        movePlayersFromWorlds(worlds, safeWorld);
 
         for (World world : worlds) {
             File folder = world.getWorldFolder();
@@ -164,6 +173,15 @@ public class StartStopCommand {
         Core.getManhuntWorlds().clear();
     }
 
+    private World findSafeWorld(List<World> unsafeWorlds) {
+        for (World world : Bukkit.getWorlds()) {
+            if (!unsafeWorlds.contains(world) && world.getEnvironment() == World.Environment.NORMAL) {
+                return world;
+            }
+        }
+        throw new RuntimeException("No safe world found to teleport players to");
+    }
+
     private void deleteWorldFolder(File folder) throws IOException {
         if (!folder.exists()) return;
         try (var stream = java.nio.file.Files.walk(folder.toPath())) {
@@ -173,21 +191,12 @@ public class StartStopCommand {
         }
     }
 
-    private void movePlayersFromWorlds(List<World> unsafeWorlds) {
-        World safeWorld = null;
-        for (World world : Bukkit.getWorlds()) {
-            if (!unsafeWorlds.contains(world) && world.getEnvironment() == World.Environment.NORMAL) {
-                safeWorld = world;
-                break;
-            }
-        }
-        if (safeWorld == null) {
-            throw new RuntimeException("No safe world found to teleport players to");
-        }
+    private void movePlayersFromWorlds(List<World> unsafeWorlds, World safeWorld) {
         for (World unsafeWorld : unsafeWorlds) {
-            if (unsafeWorld == null) continue;
             for (Player player : unsafeWorld.getPlayers()) {
-                player.teleport(safeWorld.getSpawnLocation().toHighestLocation());
+                if (!player.teleport(safeWorld.getSpawnLocation().toHighestLocation())) {
+                    throw new RuntimeException("Failed to move " + player.getName() + " out of " + unsafeWorld.getKey());
+                }
             }
         }
     }
